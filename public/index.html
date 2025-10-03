@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Video Call App</title>
+    <title>Global Video Call App</title>
     <style>
         * {
             margin: 0;
@@ -258,6 +258,14 @@
             transform: translateY(-2px);
         }
 
+        .global-info {
+            background: #e8f4fd;
+            border-radius: 10px;
+            padding: 15px;
+            margin-top: 20px;
+            text-align: center;
+        }
+
         .hidden {
             display: none;
         }
@@ -280,22 +288,29 @@
 <body>
     <div class="container">
         <div class="header">
-            <h1>Video Call Application</h1>
-            <p>Secure and Simple Video Conferencing</p>
+            <h1>🌍 Global Video Call</h1>
+            <p>Connect with anyone, anywhere in the world</p>
         </div>
 
         <div id="setupScreen" class="setup-screen">
             <div class="setup-form">
-                <h2>Join Call</h2>
+                <h2>Join Global Call</h2>
+                
+                <div class="global-info">
+                    <strong>🌐 Global Access</strong>
+                    <p>Share this app with anyone worldwide</p>
+                    <code id="appUrl">Loading...</code>
+                </div>
+
                 <div class="form-group">
                     <label for="roomId">Room ID:</label>
-                    <input type="text" id="roomId" placeholder="Enter room ID" value="room-123">
+                    <input type="text" id="roomId" placeholder="Enter global room ID" value="global-room-123">
                 </div>
                 <div class="form-group">
                     <label for="userId">Your Name:</label>
                     <input type="text" id="userId" placeholder="Enter your name">
                 </div>
-                <button class="join-btn" onclick="joinRoom()">Join Call</button>
+                <button class="join-btn" onclick="joinRoom()">Join Global Call</button>
             </div>
         </div>
 
@@ -331,6 +346,7 @@
                         <h3>Room Info</h3>
                         <p><strong>Room ID:</strong> <span id="currentRoomId">-</span></p>
                         <p><strong>Your ID:</strong> <span id="currentUserId">-</span></p>
+                        <p><strong>Users:</strong> <span id="roomInfo">0/10</span></p>
                     </div>
 
                     <div class="chat-section">
@@ -353,6 +369,10 @@
 
     <script src="/socket.io/socket.io.js"></script>
     <script>
+        // Auto-detect server URL for global access
+        const serverUrl = window.location.origin;
+        document.getElementById('appUrl').textContent = serverUrl;
+
         let localStream;
         let remoteStream;
         let peerConnection;
@@ -362,10 +382,21 @@
         let isAudioEnabled = true;
         let isVideoEnabled = true;
 
+        // Production WebRTC configuration with TURN servers
         const configuration = {
             iceServers: [
                 { urls: 'stun:stun.l.google.com:19302' },
-                { urls: 'stun:stun1.l.google.com:19302' }
+                { urls: 'stun:stun1.l.google.com:19302' },
+                {
+                    urls: 'turn:numb.viagenie.ca',
+                    credential: 'muazkh',
+                    username: 'webrtc@live.com'
+                },
+                {
+                    urls: 'turn:openrelay.metered.ca:80',
+                    credential: 'openrelayproject',
+                    username: 'openrelayproject'
+                }
             ]
         };
 
@@ -378,17 +409,21 @@
                 return;
             }
 
-            socket = io();
+            // Connect to the current server (local or global)
+            socket = io(serverUrl);
 
             socket.on('connect', () => {
+                console.log('Connected to global server');
                 socket.emit('join-room', currentRoomId, currentUserId);
             });
 
             socket.on('user-connected', (userId) => {
+                console.log('User connected globally:', userId);
                 createOffer();
             });
 
             socket.on('user-disconnected', (userId) => {
+                console.log('User disconnected:', userId);
                 if (remoteStream) {
                     remoteStream.getTracks().forEach(track => track.stop());
                 }
@@ -415,6 +450,20 @@
                 updateUsersList(users);
             });
 
+            // Room info display
+            socket.on('room-info', (data) => {
+                document.getElementById('roomInfo').textContent = 
+                    `${data.totalUsers}/${data.maxUsers}`;
+            });
+
+            // Room full notification
+            socket.on('room-full', (message) => {
+                alert(message);
+                // Stay on setup screen if room is full
+                document.getElementById('callScreen').classList.add('hidden');
+                document.getElementById('setupScreen').classList.remove('hidden');
+            });
+
             initializeMedia();
             
             document.getElementById('setupScreen').classList.add('hidden');
@@ -426,8 +475,15 @@
         async function initializeMedia() {
             try {
                 localStream = await navigator.mediaDevices.getUserMedia({
-                    video: true,
-                    audio: true
+                    video: {
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true
+                    }
                 });
                 
                 document.getElementById('localVideo').srcObject = localStream;
@@ -435,7 +491,18 @@
                 
             } catch (error) {
                 console.error('Error accessing media devices:', error);
-                alert('Error accessing camera or microphone. Please check permissions.');
+                
+                let errorMessage = 'Error accessing camera or microphone. ';
+                
+                if (error.name === 'NotAllowedError') {
+                    errorMessage += 'Please allow camera and microphone permissions.';
+                } else if (error.name === 'NotFoundError') {
+                    errorMessage += 'No camera or microphone found.';
+                } else {
+                    errorMessage += 'Please check your device permissions.';
+                }
+                
+                alert(errorMessage);
             }
         }
 
@@ -609,7 +676,11 @@
             }
         });
 
+        // Auto-generate user ID
         document.getElementById('userId').value = 'user-' + Math.floor(Math.random() * 1000);
+
+        // Show current server info
+        console.log('Global Video Call App - Server:', serverUrl);
     </script>
 </body>
 </html>
