@@ -6,29 +6,53 @@ const path = require('path');
 const app = express();
 const server = http.createServer(app);
 
+// Railway/Render compatible settings
 const io = socketIo(server, {
   cors: {
     origin: "*",
     methods: ["GET", "POST"]
-  }
+  },
+  transports: ['websocket', 'polling']
 });
 
 // Static files
 app.use(express.static(path.join(__dirname, 'public')));
+
+// CORS headers
+app.use((req, res, next) => {
+  res.header('Access-Control-Allow-Origin', '*');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  next();
+});
 
 // Routes
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-// Video call logic
+// Health check for hosting platforms
+app.get('/health', (req, res) => {
+  res.json({ status: 'OK', message: 'Video Call Server is running' });
+});
+
+// Video call logic with user limits
 const rooms = new Map();
+const MAX_USERS_PER_ROOM = 10; // Maximum 10 users per room
 
 io.on('connection', (socket) => {
   console.log('User connected:', socket.id);
 
   socket.on('join-room', (roomId, userId) => {
     console.log(`User ${userId} joining room ${roomId}`);
+    
+    // Check room capacity
+    const roomUsers = rooms.get(roomId);
+    if (roomUsers && roomUsers.size >= MAX_USERS_PER_ROOM) {
+      socket.emit('room-full', 'Room is full! Maximum 10 users allowed.');
+      return;
+    }
+    
     socket.join(roomId);
     
     if (!rooms.has(roomId)) {
@@ -36,8 +60,18 @@ io.on('connection', (socket) => {
     }
     rooms.get(roomId).add(userId);
     
+    // Notify others
     socket.to(roomId).emit('user-connected', userId);
-    io.to(roomId).emit('users-in-room', Array.from(rooms.get(roomId)));
+    
+    // Send updated user list to all in room
+    const usersInRoom = Array.from(rooms.get(roomId));
+    io.to(roomId).emit('users-in-room', usersInRoom);
+    
+    // Send room info
+    io.to(roomId).emit('room-info', {
+      totalUsers: usersInRoom.length,
+      maxUsers: MAX_USERS_PER_ROOM
+    });
   });
 
   socket.on('offer', (data) => {
@@ -63,11 +97,20 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     console.log('User disconnected:', socket.id);
+    
     rooms.forEach((users, roomId) => {
       if (users.has(socket.id)) {
         users.delete(socket.id);
         socket.to(roomId).emit('user-disconnected', socket.id);
-        io.to(roomId).emit('users-in-room', Array.from(users));
+        
+        // Update user list
+        const updatedUsers = Array.from(users);
+        io.to(roomId).emit('users-in-room', updatedUsers);
+        io.to(roomId).emit('room-info', {
+          totalUsers: updatedUsers.length,
+          maxUsers: MAX_USERS_PER_ROOM
+        });
+        
         if (users.size === 0) {
           rooms.delete(roomId);
         }
@@ -84,9 +127,11 @@ io.on('connection', (socket) => {
   });
 });
 
-// Heroku auto port, না হলে 3000
+// Railway/Render port configuration
 const PORT = process.env.PORT || 3000;
 
-server.listen(PORT, () => {
-  console.log(`🚀 Server running on port ${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`🚀 Video Call Server running on port ${PORT}`);
+  console.log(`🌍 Access URL: https://your-app.onrender.com`);
+  console.log(`👥 Max users per room: ${MAX_USERS_PER_ROOM}`);
 });
